@@ -4,6 +4,7 @@ on:
   schedule:
     # 毎日 8:15(日本時間)に起動。GitHubの混雑で遅れることがあるので早めに起動し、
     # 9:28 より前に動いたときは 9:28 まで待ってから投稿する
+    # 12:00 を過ぎて動いたとき(大幅な遅れ)は、その日はスキップする
     - cron: "15 23 * * *"
   workflow_dispatch:
     inputs:
@@ -23,31 +24,46 @@ jobs:
   post:
     runs-on: ubuntu-latest
     steps:
-      - name: 9:28(日本時間)まで待つ
-        if: github.event_name == 'schedule'
+      - name: 投稿する時間か確認
+        id: gate
         run: |
-          target=$(TZ=Asia/Tokyo date -d "09:28" +%s)
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           now=$(date +%s)
+          start=$(TZ=Asia/Tokyo date -d "7:00" +%s)
+          target=$(TZ=Asia/Tokyo date -d "09:28" +%s)
+          end=$(TZ=Asia/Tokyo date -d "12:00" +%s)
+          if [ "$now" -lt "$start" ] || [ "$now" -ge "$end" ]; then
+            echo "GitHubの起動が大きく遅れたため、今日はスキップします(投稿できる時間外)"
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           if [ "$now" -lt "$target" ]; then
             echo "$(( (target - now) / 60 ))分待ちます"
             sleep $(( target - now ))
           fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - if: steps.gate.outputs.go == 'true'
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - if: steps.gate.outputs.go == 'true'
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - run: pip install jpholiday
+      - if: steps.gate.outputs.go == 'true'
+        run: pip install jpholiday
 
-      - name: ストーリーを投稿
+      - if: steps.gate.outputs.go == 'true'
+        name: ストーリーを投稿
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           FORCE: ${{ inputs.force }}
         run: python post_story.py
 
-      - name: 順番を記録
+      - if: steps.gate.outputs.go == 'true'
+        name: 順番を記録
         run: |
           if ! git diff --quiet state.json; then
             git config user.name "story-bot"
