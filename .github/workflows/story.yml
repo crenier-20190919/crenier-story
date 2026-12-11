@@ -2,10 +2,11 @@ name: 営業開始ストーリー
 
 on:
   schedule:
-    # 毎日 8:15(日本時間)に起動。GitHubの混雑で遅れることがあるので早めに起動し、
-    # 9:28 より前に動いたときは 9:28 まで待ってから投稿する
-    # 12:00 を過ぎて動いたとき(大幅な遅れ)は、その日はスキップする
-    - cron: "15 23 * * *"
+    # 朝 8:43〜11:43(日本時間)の間に30分おきに起動する。GitHubが遅れたり飛ばしたりしても、
+    # どれか1回が動けば 9:28 に投稿される(2回目以降は「投稿済み」で何もしない)
+    # 12:00 を過ぎたらその日はスキップ
+    - cron: "43 23 * * *"
+    - cron: "13,43 0,1,2 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -34,7 +35,11 @@ jobs:
           start=$(TZ=Asia/Tokyo date -d "7:00" +%s)
           target=$(TZ=Asia/Tokyo date -d "09:28" +%s)
           end=$(TZ=Asia/Tokyo date -d "12:00" +%s)
-          if [ "$now" -lt "$start" ] || [ "$now" -ge "$end" ]; then
+          if [ "$now" -lt $(( target - 3600 )) ]; then
+            echo "まだ早いので、この回は何もしません(次の回で投稿します)"
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$now" -ge "$end" ]; then
             echo "GitHubの起動が大きく遅れたため、今日はスキップします(投稿できる時間外)"
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
